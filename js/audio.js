@@ -2,7 +2,7 @@
   'use strict';
 
   var ns = (global.NaiwaGame = global.NaiwaGame || {});
-  var MUTE_KEY = 'lingren_naiwa_muted';
+  var MUTE_KEY = 'feisheng_naiwa_muted';
 
   var audioCtx = null;
   var bgm = null;

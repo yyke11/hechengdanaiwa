@@ -25,17 +25,22 @@
 
   function pickSpawnTier(maxTier) {
     var r = Math.random();
-    if (maxTier >= 5) {
+    if (maxTier >= 7) {
       if (r < 0.28) return 0;
       if (r < 0.54) return 1;
-      if (r < 0.76) return 2;
-      if (r < 0.91) return 3;
+      if (r < 0.74) return 2;
+      if (r < 0.9) return 3;
       return 4;
     }
-    if (r < 0.34) return 0;
-    if (r < 0.64) return 1;
-    if (r < 0.86) return 2;
-    return 3;
+    if (maxTier >= 4) {
+      if (r < 0.34) return 0;
+      if (r < 0.64) return 1;
+      if (r < 0.86) return 2;
+      return 3;
+    }
+    if (r < 0.42) return 0;
+    if (r < 0.76) return 1;
+    return 2;
   }
 
   function makeBody(world, tier, x, y, vx, vy, startScale) {
@@ -80,19 +85,19 @@
     world.aimX = world.width * 0.5;
     world.currentTier = 1;
     world.nextTier = 2;
-    var initMax = 5;
+    var initMax = 4;
     world.maxTier = initMax;
     world.unlockedTiers = world.specs.map(function (_, idx) {
       return idx <= initMax;
     });
 
     var preset = [
-      { tier: 5, rx: 0.2 },
-      { tier: 4, rx: 0.5 },
-      { tier: 3, rx: 0.8 },
-      { tier: 1, rx: 0.34, yOffset: 94 },
-      { tier: 2, rx: 0.66, yOffset: 92 },
-      { tier: 0, rx: 0.14, yOffset: 108 },
+      { tier: 4, rx: 0.21 },
+      { tier: 3, rx: 0.51 },
+      { tier: 2, rx: 0.8 },
+      { tier: 1, rx: 0.35, yOffset: 96 },
+      { tier: 2, rx: 0.67, yOffset: 92 },
+      { tier: 0, rx: 0.14, yOffset: 110 },
       { tier: 1, rx: 0.86, yOffset: 82 },
     ];
 
@@ -129,9 +134,9 @@
       score: 0,
       combo: 0,
       comboTimer: 0,
-      maxTier: 5,
+      maxTier: 4,
       unlockedTiers: specs.map(function (_, idx) {
-        return idx <= 5;
+        return idx <= 4;
       }),
       dangerTimer: 0,
       dangerActive: false,
@@ -257,55 +262,45 @@
     world.rings.push({
       x: x,
       y: y,
-      r: r * 0.4,
+      r: r * 0.5,
       maxR: r * 2.6,
-      color: '#FFE066',
+      color: '#FFD15C',
       life: 0,
-      maxLife: 0.56,
+      maxLife: 0.52,
     });
     world.rings.push({
       x: x,
       y: y,
-      r: r * 0.2,
+      r: r * 0.3,
       maxR: r * 1.9,
-      color: '#FFFFFF',
+      color: '#FFF6CE',
       life: 0,
-      maxLife: 0.44,
+      maxLife: 0.42,
     });
 
-    var palette = ['#FFD15C', '#FFF7C2', '#FFB82E', '#FFFFFF', '#FF7B54'];
-    for (var i = 0; i < 28; i += 1) {
-      var ang = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.25;
-      var speed = 130 + Math.random() * 190;
+    var palette = ['#FFD15C', '#FFF5C4', '#FFAE34', '#FFFFFF', '#FF7B54'];
+    for (var i = 0; i < 24; i += 1) {
+      var ang = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.2;
+      var speed = 120 + Math.random() * 190;
       world.particles.push({
         x: x,
         y: y,
         vx: Math.cos(ang) * speed,
         vy: Math.sin(ang) * speed - 60,
-        r: 4 + Math.random() * 6,
+        r: 4 + Math.random() * 5,
         color: palette[i % palette.length],
         life: 0,
-        maxLife: 0.58 + Math.random() * 0.34,
+        maxLife: 0.55 + Math.random() * 0.28,
       });
     }
 
     world.popups.push({
       x: x,
-      y: y - r * 0.28,
-      vy: -82,
-      text: '+' + points,
-      color: '#FFE87A',
-      size: 30,
-      life: 0,
-      maxLife: 1.05,
-    });
-    world.popups.push({
-      x: x,
-      y: y - r * 0.28 - 28,
-      vy: -98,
-      text: '双神飞升！',
-      color: '#FF5C47',
-      size: 22,
+      y: y - 10,
+      vy: -76,
+      text: '飞升突破 +' + points,
+      color: '#FFE680',
+      size: 24,
       life: 0,
       maxLife: 1.2,
     });
@@ -502,11 +497,11 @@
         }
         world.comboTimer = COMBO_WINDOW;
 
-        var tBonus = world.combo > 1 ? Math.round(1024 * Math.min(world.combo - 1, 4) * 0.2) : 0;
-        var tGained = 1024 + tBonus;
+        var tBonus = world.combo > 1 ? Math.round(5000 * Math.min(world.combo - 1, 5) * 0.1) : 0;
+        var tGained = 5000 + tBonus;
         world.score += tGained;
-        world.shakeTimer = 0.32;
-        world.shakeAmount = 9;
+        world.shakeTimer = Math.max(world.shakeTimer, 0.42);
+        world.shakeAmount = Math.max(world.shakeAmount, 8.5);
 
         spawnTwinAscendEffects(world, tx2, ty2, tr, tGained);
         if (world.callbacks.onScoreChange) world.callbacks.onScoreChange(world.score, world.combo);

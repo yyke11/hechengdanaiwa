@@ -6,7 +6,7 @@
 
   var LOGICAL_W = 360;
   var LOGICAL_H = 480;
-  var BEST_STORAGE_KEY = 'lingren_naiwa_best_score';
+  var BEST_STORAGE_KEY = 'feisheng_naiwa_best_score';
   var MAX_SHAKES = 2;
 
   function loadBestScore() {
@@ -122,7 +122,7 @@
     var isNewRecord = false;
     var shakesLeft = MAX_SHAKES;
     var unlocked = MILK_BABIES.map(function (_, idx) {
-      return idx <= 5;
+      return idx <= 4;
     });
     var showCodex = false;
     var isDragging = false;
@@ -186,15 +186,31 @@
         img.alt = baby.name;
         var name = document.createElement('div');
         name.className = 'codex-name';
-        name.textContent = baby.name;
+        name.textContent = 'Lv.' + baby.tier + ' ' + baby.name;
         var lv = document.createElement('div');
         lv.className = 'codex-lv';
-        lv.textContent = isUnlocked ? 'Lv.' + baby.tier : '待解锁';
+        lv.textContent = isUnlocked ? '+' + baby.score + '分' : '待解锁';
         card.appendChild(img);
         card.appendChild(name);
         card.appendChild(lv);
         elCodexGrid.appendChild(card);
       }
+
+      var easter = document.createElement('div');
+      easter.className = 'codex-item codex-easter';
+      var eTag = document.createElement('div');
+      eTag.className = 'codex-easter-tag';
+      eTag.textContent = '彩蛋';
+      var eDesc = document.createElement('div');
+      eDesc.className = 'codex-easter-desc';
+      eDesc.textContent = '双神蛙相撞';
+      var ePts = document.createElement('div');
+      ePts.className = 'codex-easter-pts';
+      ePts.textContent = '+5000分';
+      easter.appendChild(eTag);
+      easter.appendChild(eDesc);
+      easter.appendChild(ePts);
+      elCodexGrid.appendChild(easter);
     }
 
     function openCodex() {

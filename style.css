@@ -282,7 +282,7 @@ body {
 
 .codex-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -320,6 +320,33 @@ body {
 .codex-lv {
   font-size: 10px;
   color: #9b7245;
+}
+
+.codex-easter {
+  justify-content: center;
+  border-color: #f0b446;
+  background: #fff2c4;
+  opacity: 1;
+}
+
+.codex-easter-tag {
+  font-size: 14px;
+  font-weight: 900;
+  color: #c95c16;
+}
+
+.codex-easter-desc {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #6e3b10;
+  text-align: center;
+}
+
+.codex-easter-pts {
+  font-size: 11px;
+  font-weight: 900;
+  color: #e64933;
 }
 
 .over-panel {
@@ -408,8 +435,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid transparent;
@@ -425,8 +452,8 @@ body {
 }
 
 .evo-chip img {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   object-fit: contain;
 }
 
