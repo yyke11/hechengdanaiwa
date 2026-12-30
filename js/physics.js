@@ -5,10 +5,10 @@
 
   var FIXED_DT = 1 / 60;
   var SUBSTEPS = 6;
-  var GRAVITY = 1480;
-  var RESTITUTION = 0.15;
-  var WALL_RESTITUTION = 0.2;
-  var FLOOR_FRICTION = 0.86;
+  var GRAVITY = 1420;
+  var RESTITUTION = 0.42;
+  var WALL_RESTITUTION = 0.45;
+  var FLOOR_FRICTION = 0.89;
   var AIR_DAMP = 0.996;
   var DROP_COOLDOWN = 0.4;
   var COMBO_WINDOW = 1.45;
@@ -120,8 +120,8 @@
     var world = {
       width: width,
       height: height,
-      padX: 12,
-      floorY: height - 14,
+      padX: 10,
+      floorY: height - 10,
       dropY: 42,
       dangerY: 82,
       specs: specs,
@@ -373,7 +373,7 @@
           }
         }
         if (b.vy > 0) {
-          if (Math.abs(b.vy) < 60) {
+          if (Math.abs(b.vy) < 32) {
             b.vy = 0;
           } else {
             b.vy = -b.vy * RESTITUTION;
@@ -428,8 +428,7 @@
         var corrA = mb / totalM;
         var corrB = ma / totalM;
 
-        var slop = 0.15;
-        var push = Math.max(overlap - slop, 0) * 0.78;
+        var push = overlap * 0.9;
         a.x -= nx * push * corrA;
         a.y -= ny * push * corrA;
         b2.x += nx * push * corrB;
@@ -451,7 +450,7 @@
           }
         }
         if (velAlongNormal < 0) {
-          var e = Math.abs(velAlongNormal) < 55 ? 0 : RESTITUTION;
+          var e = Math.abs(velAlongNormal) < 28 ? 0 : RESTITUTION;
           var jImp = (-(1 + e) * velAlongNormal) / (1 / ma + 1 / mb);
           var ix = jImp * nx;
           var iy = jImp * ny;
@@ -491,13 +490,13 @@
         if (rDistSq >= rMin * rMin) continue;
         var rDist = Math.sqrt(rDistSq) || 0.001;
         var rOverlap = rMin - rDist;
-        if (rOverlap <= 0.12) continue;
+        if (rOverlap <= 0.02) continue;
         var rnx = rdx / rDist;
         var rny = rdy / rDist;
         var rma = ra.r * ra.r;
         var rmb = rb.r * rb.r;
         var rTot = rma + rmb;
-        var rPush = (rOverlap - 0.12) * 0.65;
+        var rPush = rOverlap * 0.85;
         ra.x -= rnx * rPush * (rmb / rTot);
         ra.y -= rny * rPush * (rmb / rTot);
         rb.x += rnx * rPush * (rma / rTot);
@@ -696,8 +695,8 @@
       b.scale += b.scaleVel * dt;
 
       b.landCd = Math.max(0, b.landCd - dt);
-      var sqForce = -b.squash * 260;
-      b.squashVel = (b.squashVel + sqForce * dt) * Math.pow(0.76, dt * 60);
+      var sqForce = -b.squash * 300;
+      b.squashVel = (b.squashVel + sqForce * dt) * Math.pow(0.8, dt * 60);
       b.squash = clamp(b.squash + b.squashVel * dt, -0.22, 0.32);
       if (Math.abs(b.squash) < 0.002 && Math.abs(b.squashVel) < 0.01) {
         b.squash = 0;
@@ -834,7 +833,7 @@
       ctx.translate(world.aimX, dropY);
       ctx.scale(readyScale, readyScale);
       if (curSprite) {
-        var cDrawScale = curSpec.drawScale || 2.52;
+        var cDrawScale = curSpec.drawScale || 2.2;
         var csz = cr * cDrawScale;
         ctx.drawImage(curSprite, -csz / 2, -csz / 2, csz, csz);
       } else {
@@ -871,7 +870,7 @@
       ctx.scale(sx, sy);
 
       if (sprite) {
-        var sz = b.r * (bSpec.drawScale || 2.52);
+        var sz = b.r * (bSpec.drawScale || 2.2);
         ctx.drawImage(sprite, -sz / 2, -sz / 2, sz, sz);
       } else {
         drawFallbackBaby(ctx, b.r);
