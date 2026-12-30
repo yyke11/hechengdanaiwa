@@ -8,6 +8,7 @@
   var bgm = null;
   var muted = false;
   var unlocked = false;
+  var lastLandAt = 0;
 
   try {
     muted = global.localStorage.getItem(MUTE_KEY) === '1';
@@ -107,6 +108,14 @@
     playTone(320, 175, 0.11, 'sine', 0.11, 0);
   }
 
+  function playLand(intensity) {
+    var nowMs = Date.now();
+    if (nowMs - lastLandAt < 70) return;
+    lastLandAt = nowMs;
+    var k = typeof intensity === 'number' && isFinite(intensity) ? Math.max(0, Math.min(1, intensity)) : 0.4;
+    playTone(155 + k * 35, 68, 0.075, 'sine', 0.035 + k * 0.075, 0);
+  }
+
   function playMerge(tier, isTwinAscend) {
     if (isTwinAscend) {
       playTone(523.25, 523.25, 0.48, 'triangle', 0.16, 0);
@@ -130,6 +139,7 @@
     isMuted: isMuted,
     toggleMute: toggleMute,
     playDrop: playDrop,
+    playLand: playLand,
     playMerge: playMerge,
     playShake: playShake,
   };

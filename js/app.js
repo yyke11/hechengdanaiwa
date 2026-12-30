@@ -243,6 +243,9 @@
       onDrop: function () {
         ns.audio.playDrop();
       },
+      onLand: function (intensity) {
+        ns.audio.playLand(intensity);
+      },
       onShake: function () {
         ns.audio.playShake();
       },

@@ -5,10 +5,10 @@
 
   var FIXED_DT = 1 / 60;
   var SUBSTEPS = 6;
-  var GRAVITY = 1280;
-  var RESTITUTION = 0.22;
-  var WALL_RESTITUTION = 0.26;
-  var FLOOR_FRICTION = 0.88;
+  var GRAVITY = 1480;
+  var RESTITUTION = 0.15;
+  var WALL_RESTITUTION = 0.2;
+  var FLOOR_FRICTION = 0.86;
   var AIR_DAMP = 0.996;
   var DROP_COOLDOWN = 0.4;
   var COMBO_WINDOW = 1.45;
@@ -61,6 +61,9 @@
       omega: 0,
       scale: startScale === undefined ? 1 : startScale,
       scaleVel: 0,
+      squash: 0,
+      squashVel: 0,
+      landCd: 0,
       age: 0,
       merging: false,
     };
@@ -117,8 +120,8 @@
     var world = {
       width: width,
       height: height,
-      padX: 10,
-      floorY: height - 10,
+      padX: 12,
+      floorY: height - 14,
       dropY: 42,
       dangerY: 82,
       specs: specs,
@@ -258,6 +261,25 @@
     }
   }
 
+  function spawnLandingPuff(world, x, y, r, intensity) {
+    var count = intensity > 0.65 ? 5 : intensity > 0.35 ? 4 : 3;
+    var palette = ['#F3DFBA', '#FFF8E6', '#E8C995'];
+    for (var i = 0; i < count; i += 1) {
+      var side = i % 2 === 0 ? -1 : 1;
+      var spread = 0.35 + Math.random() * 0.65;
+      world.particles.push({
+        x: x + side * r * (0.12 + Math.random() * 0.22),
+        y: y - Math.random() * 2,
+        vx: side * (28 + Math.random() * 48 * intensity) * spread,
+        vy: -(16 + Math.random() * 28 * intensity),
+        r: 2 + Math.random() * 2,
+        color: palette[i % palette.length],
+        life: 0,
+        maxLife: 0.24 + Math.random() * 0.12,
+      });
+    }
+  }
+
   function spawnTwinAscendEffects(world, x, y, r, points) {
     world.rings.push({
       x: x,
@@ -330,9 +352,28 @@
       }
 
       if (b.y + b.r > floorY) {
+        var impactVy = b.vy;
         b.y = floorY - b.r;
+        if (impactVy > 90) {
+          var sq = clamp((impactVy - 70) / 720, 0.06, 0.28);
+          b.squash = Math.max(b.squash, sq);
+          b.squashVel = Math.max(b.squashVel, sq * 6.5);
+          if (impactVy > 180) {
+            spawnLandingPuff(world, b.x, floorY - 1, b.r, clamp((impactVy - 160) / 480, 0.2, 1));
+          }
+          if (impactVy > 170 && b.landCd <= 0) {
+            b.landCd = 0.18;
+            if (world.callbacks.onLand) {
+              world.callbacks.onLand(clamp((impactVy - 140) / 520, 0.15, 1));
+            }
+          }
+          if (impactVy > 340 && b.tier >= 4) {
+            world.shakeTimer = Math.max(world.shakeTimer, 0.07);
+            world.shakeAmount = Math.max(world.shakeAmount, clamp(0.8 + b.tier * 0.2, 0.8, 2.2));
+          }
+        }
         if (b.vy > 0) {
-          if (Math.abs(b.vy) < 42) {
+          if (Math.abs(b.vy) < 60) {
             b.vy = 0;
           } else {
             b.vy = -b.vy * RESTITUTION;
@@ -387,8 +428,8 @@
         var corrA = mb / totalM;
         var corrB = ma / totalM;
 
-        var slop = 0.25;
-        var push = Math.max(overlap - slop, 0) * 0.85;
+        var slop = 0.15;
+        var push = Math.max(overlap - slop, 0) * 0.78;
         a.x -= nx * push * corrA;
         a.y -= ny * push * corrA;
         b2.x += nx * push * corrB;
@@ -397,8 +438,20 @@
         var rvx = b2.vx - a.vx;
         var rvy = b2.vy - a.vy;
         var velAlongNormal = rvx * nx + rvy * ny;
+        if (velAlongNormal < -120) {
+          var cSq = clamp((-velAlongNormal - 100) / 950, 0.04, 0.18);
+          a.squash = Math.max(a.squash, cSq);
+          b2.squash = Math.max(b2.squash, cSq);
+          if (-velAlongNormal > 220 && a.landCd <= 0 && b2.landCd <= 0) {
+            a.landCd = 0.18;
+            b2.landCd = 0.18;
+            if (world.callbacks.onLand) {
+              world.callbacks.onLand(clamp((-velAlongNormal - 180) / 620, 0.12, 0.75));
+            }
+          }
+        }
         if (velAlongNormal < 0) {
-          var e = Math.abs(velAlongNormal) < 40 ? 0 : RESTITUTION;
+          var e = Math.abs(velAlongNormal) < 55 ? 0 : RESTITUTION;
           var jImp = (-(1 + e) * velAlongNormal) / (1 / ma + 1 / mb);
           var ix = jImp * nx;
           var iy = jImp * ny;
@@ -422,6 +475,41 @@
           }
         }
       }
+    }
+
+    // Second lightweight position-only relaxation pass for snug, jitter-free stacks
+    for (var ri2 = 0; ri2 < bodies.length; ri2 += 1) {
+      var ra = bodies[ri2];
+      if (ra.merging) continue;
+      for (var rj = ri2 + 1; rj < bodies.length; rj += 1) {
+        var rb = bodies[rj];
+        if (rb.merging) continue;
+        var rdx = rb.x - ra.x;
+        var rdy = rb.y - ra.y;
+        var rMin = ra.r + rb.r;
+        var rDistSq = rdx * rdx + rdy * rdy;
+        if (rDistSq >= rMin * rMin) continue;
+        var rDist = Math.sqrt(rDistSq) || 0.001;
+        var rOverlap = rMin - rDist;
+        if (rOverlap <= 0.12) continue;
+        var rnx = rdx / rDist;
+        var rny = rdy / rDist;
+        var rma = ra.r * ra.r;
+        var rmb = rb.r * rb.r;
+        var rTot = rma + rmb;
+        var rPush = (rOverlap - 0.12) * 0.65;
+        ra.x -= rnx * rPush * (rmb / rTot);
+        ra.y -= rny * rPush * (rmb / rTot);
+        rb.x += rnx * rPush * (rma / rTot);
+        rb.y += rny * rPush * (rma / rTot);
+      }
+    }
+    for (var ci = 0; ci < bodies.length; ci += 1) {
+      var cb = bodies[ci];
+      if (cb.merging) continue;
+      if (cb.x - cb.r < leftWall) cb.x = leftWall + cb.r;
+      else if (cb.x + cb.r > rightWall) cb.x = rightWall - cb.r;
+      if (cb.y + cb.r > floorY) cb.y = floorY - cb.r;
     }
 
     if (merges.length > 0 || twinAscends.length > 0) {
@@ -607,6 +695,15 @@
       b.scaleVel = (b.scaleVel + force * dt) * 0.72;
       b.scale += b.scaleVel * dt;
 
+      b.landCd = Math.max(0, b.landCd - dt);
+      var sqForce = -b.squash * 260;
+      b.squashVel = (b.squashVel + sqForce * dt) * Math.pow(0.76, dt * 60);
+      b.squash = clamp(b.squash + b.squashVel * dt, -0.22, 0.32);
+      if (Math.abs(b.squash) < 0.002 && Math.abs(b.squashVel) < 0.01) {
+        b.squash = 0;
+        b.squashVel = 0;
+      }
+
       if (b.age > DANGER_GRACE_AGE && b.y - b.r < world.dangerY) {
         aboveLine = true;
       }
@@ -659,7 +756,7 @@
     }
 
     if (world.shakeTimer > 0) {
-      var k = world.shakeTimer / 0.28;
+      var k = clamp(world.shakeTimer / 0.28, 0, 1);
       var sdx = (Math.random() - 0.5) * 2 * world.shakeAmount * k;
       var sdy = (Math.random() - 0.5) * 2 * world.shakeAmount * k;
       ctx.translate(sdx, sdy);
@@ -737,7 +834,8 @@
       ctx.translate(world.aimX, dropY);
       ctx.scale(readyScale, readyScale);
       if (curSprite) {
-        var csz = cr * 2.18;
+        var cDrawScale = curSpec.drawScale || 2.52;
+        var csz = cr * cDrawScale;
         ctx.drawImage(curSprite, -csz / 2, -csz / 2, csz, csz);
       } else {
         drawFallbackBaby(ctx, cr);
@@ -747,27 +845,33 @@
 
     for (var bi = 0; bi < world.bodies.length; bi += 1) {
       var b = world.bodies[bi];
+      var bSpec = world.specs[b.tier] || world.specs[0];
       var sprite = sprites[b.tier];
 
       ctx.save();
-      ctx.fillStyle = 'rgba(168, 114, 42, 0.18)';
+      ctx.fillStyle = 'rgba(168, 114, 42, 0.2)';
       ctx.beginPath();
-      ctx.ellipse(b.x, b.y + b.r * 0.82, b.r * 0.68, Math.max(3, b.r * 0.18), 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        b.x,
+        b.y + b.r * 0.88,
+        b.r * 0.72 * (1 + b.squash * 0.6),
+        Math.max(3, b.r * 0.16),
+        0,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
       ctx.restore();
 
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(b.angle);
-      ctx.scale(b.scale, b.scale);
-
-      ctx.beginPath();
-      ctx.arc(0, 0, b.r * 0.94, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 240, 195, 0.35)';
-      ctx.fill();
+      var sx = b.scale * (1 + b.squash);
+      var sy = b.scale / (1 + b.squash * 0.92);
+      ctx.scale(sx, sy);
 
       if (sprite) {
-        var sz = b.r * 2.18;
+        var sz = b.r * (bSpec.drawScale || 2.52);
         ctx.drawImage(sprite, -sz / 2, -sz / 2, sz, sz);
       } else {
         drawFallbackBaby(ctx, b.r);
