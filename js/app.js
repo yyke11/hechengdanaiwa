@@ -30,29 +30,13 @@
     var sprites = items.map(function () {
       return null;
     });
-    var PRIORITY = 5;
     var RETRIES = [600, 1500, 3000];
-    var priorityLeft = Math.min(PRIORITY, items.length);
-    var secondaryStarted = false;
-
-    function startSecondary() {
-      if (secondaryStarted) return;
-      secondaryStarted = true;
-      for (var i = PRIORITY; i < items.length; i += 1) {
-        loadOne(i, 0);
-      }
-    }
-
-    function markSettled(idx) {
-      if (idx < PRIORITY) {
-        priorityLeft -= 1;
-        if (priorityLeft <= 0) startSecondary();
-      }
-    }
+    var externalIndices = [];
 
     function loadOne(idx, attempt) {
       var url = items[idx].spriteUrl;
       var img = new Image();
+      img.decoding = 'async';
       var done = false;
 
       img.onload = function () {
@@ -60,13 +44,11 @@
         done = true;
         sprites[idx] = img;
         if (onLoaded) onLoaded(idx);
-        if (attempt === 0) markSettled(idx);
       };
 
       img.onerror = function () {
         if (done) return;
         done = true;
-        if (attempt === 0) markSettled(idx);
         var wait = RETRIES[attempt];
         if (wait !== undefined) {
           setTimeout(function () {
@@ -81,12 +63,22 @@
       }
     }
 
-    for (var i = 0; i < Math.min(PRIORITY, items.length); i += 1) {
-      loadOne(i, 0);
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].spriteUrl.indexOf('data:') === 0) {
+        loadOne(i, 0);
+      } else {
+        externalIndices.push(i);
+      }
     }
-    if (items.length > PRIORITY) {
-      setTimeout(startSecondary, 350);
+
+    if (externalIndices.length > 0) {
+      setTimeout(function () {
+        for (var k = 0; k < externalIndices.length; k += 1) {
+          loadOne(externalIndices[k], 0);
+        }
+      }, 50);
     }
+
     return sprites;
   }
 
@@ -167,6 +159,10 @@
         chip.title = 'Lv.' + baby.tier + ' ' + baby.name;
         chip.addEventListener('click', openCodex);
         var img = document.createElement('img');
+        img.decoding = 'async';
+        if (baby.spriteUrl.indexOf('data:') !== 0) {
+          img.loading = 'lazy';
+        }
         img.src = baby.spriteUrl;
         img.alt = baby.name;
         chip.appendChild(img);
@@ -182,6 +178,10 @@
         var card = document.createElement('div');
         card.className = 'codex-item' + (isUnlocked ? ' is-unlocked' : '');
         var img = document.createElement('img');
+        img.decoding = 'async';
+        if (baby.spriteUrl.indexOf('data:') !== 0) {
+          img.loading = 'lazy';
+        }
         img.src = baby.spriteUrl;
         img.alt = baby.name;
         var name = document.createElement('div');

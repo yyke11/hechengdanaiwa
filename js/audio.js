@@ -20,7 +20,7 @@
     try {
       bgm = new Audio('./assets/audio/bgm.mp3');
       bgm.loop = true;
-      bgm.preload = 'auto';
+      bgm.preload = 'none';
       bgm.volume = 0.42;
     } catch (e) {
       bgm = null;
