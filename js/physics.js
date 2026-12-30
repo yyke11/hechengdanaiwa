@@ -43,10 +43,54 @@
     return 2;
   }
 
+  function buildColliders(spec, r) {
+    var sz = r * (spec.drawScale || 2.2);
+    var src = spec.colliders && spec.colliders.length
+      ? spec.colliders
+      : [{ ox: 0, oy: 0, r: 0.45 }];
+    var list = [];
+    var boundR = r * 0.5;
+    for (var i = 0; i < src.length; i += 1) {
+      var c = src[i];
+      var ox = c.ox * sz;
+      var oy = c.oy * sz;
+      var cr = c.r * sz;
+      list.push({ ox: ox, oy: oy, r: cr });
+      var extent = Math.hypot(ox, oy) + cr;
+      if (extent > boundR) boundR = extent;
+    }
+    return { list: list, boundR: boundR };
+  }
+
+  function getMinMaxBounds(body) {
+    var cosA = Math.cos(body.angle);
+    var sinA = Math.sin(body.angle);
+    var cols = body.colliders;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    for (var i = 0; i < cols.length; i += 1) {
+      var c = cols[i];
+      var wy = body.y + c.ox * sinA + c.oy * cosA;
+      if (wy - c.r < minY) minY = wy - c.r;
+      if (wy + c.r > maxY) maxY = wy + c.r;
+    }
+    return { minY: minY, maxY: maxY };
+  }
+
   function makeBody(world, tier, x, y, vx, vy, startScale) {
     var spec = world.specs[tier] || world.specs[0];
     var r = getBabyRadius(spec);
-    var clampedX = clamp(x, world.padX + r, world.width - world.padX - r);
+    var built = buildColliders(spec, r);
+    var leftExtent = r;
+    var rightExtent = r;
+    for (var i = 0; i < built.list.length; i += 1) {
+      var col = built.list[i];
+      if (-col.ox + col.r > leftExtent) leftExtent = -col.ox + col.r;
+      if (col.ox + col.r > rightExtent) rightExtent = col.ox + col.r;
+    }
+    var clampedX = clamp(x, world.padX + leftExtent, world.width - world.padX - rightExtent);
+    var mass = r * r;
+    var inertia = 0.55 * mass * r * r;
     var id = world.nextBodyId;
     world.nextBodyId += 1;
     return {
@@ -57,6 +101,11 @@
       vx: vx || 0,
       vy: vy || 0,
       r: r,
+      colliders: built.list,
+      boundR: built.boundR,
+      mass: mass,
+      invM: 1 / mass,
+      invI: 1 / inertia,
       angle: 0,
       omega: 0,
       scale: startScale === undefined ? 1 : startScale,
@@ -341,49 +390,126 @@
       b.y += b.vy * dt;
       b.angle += b.omega * dt;
 
-      if (b.x - b.r < leftWall) {
-        b.x = leftWall + b.r;
-        if (b.vx < 0) b.vx = -b.vx * WALL_RESTITUTION;
-        b.omega *= 0.85;
-      } else if (b.x + b.r > rightWall) {
-        b.x = rightWall - b.r;
-        if (b.vx > 0) b.vx = -b.vx * WALL_RESTITUTION;
-        b.omega *= 0.85;
+      var cosB = Math.cos(b.angle);
+      var sinB = Math.sin(b.angle);
+      var bCols = b.colliders;
+      var floorHitMaxVy = 0;
+      var floorHitX = b.x;
+      var touchedFloor = false;
+
+      for (var sc = 0; sc < bCols.length; sc += 1) {
+        var c = bCols[sc];
+        var wx = b.x + c.ox * cosB - c.oy * sinB;
+        var wy = b.y + c.ox * sinB + c.oy * cosB;
+        var wr = c.r;
+
+        // Left / right walls
+        if (wx - wr < leftWall) {
+          var lPen = leftWall - (wx - wr);
+          b.x += lPen;
+          wx += lPen;
+          var lRy = wy - b.y;
+          var lVpx = b.vx - b.omega * lRy;
+          if (lVpx < 0) {
+            var lDenom = b.invM + lRy * lRy * b.invI;
+            var lJn = (-(1 + WALL_RESTITUTION) * lVpx) / lDenom;
+            b.vx += lJn * b.invM;
+            b.omega = clamp(b.omega - lRy * lJn * b.invI, -6, 6);
+          }
+          b.omega *= 0.88;
+        } else if (wx + wr > rightWall) {
+          var rPen = wx + wr - rightWall;
+          b.x -= rPen;
+          wx -= rPen;
+          var rRy = wy - b.y;
+          var rVpx = b.vx - b.omega * rRy;
+          if (rVpx > 0) {
+            var rDenom = b.invM + rRy * rRy * b.invI;
+            var rJn = (-(1 + WALL_RESTITUTION) * rVpx) / rDenom;
+            b.vx += rJn * b.invM;
+            b.omega = clamp(b.omega - rRy * rJn * b.invI, -6, 6);
+          }
+          b.omega *= 0.88;
+        }
       }
 
-      if (b.y + b.r > floorY) {
-        var impactVy = b.vy;
-        b.y = floorY - b.r;
-        if (impactVy > 90) {
-          var sq = clamp((impactVy - 70) / 720, 0.06, 0.28);
+      // Floor contact (collect deepest & average contact so multi-foot landings bounce cleanly)
+      var maxFPen = 0;
+      var sumFloorX = 0;
+      var floorHitCount = 0;
+      for (var fsc = 0; fsc < bCols.length; fsc += 1) {
+        var fc = bCols[fsc];
+        var fwx = b.x + fc.ox * cosB - fc.oy * sinB;
+        var fwy = b.y + fc.ox * sinB + fc.oy * cosB;
+        var fPen = fwy + fc.r - floorY;
+        if (fPen > 0) {
+          touchedFloor = true;
+          if (fPen > maxFPen) maxFPen = fPen;
+          // Weight average contact x across all sub-circles near floor plane (within 2.5px)
+          sumFloorX += fwx;
+          floorHitCount += 1;
+        }
+      }
+      if (touchedFloor) {
+        // Also include nearly-touching sibling feet (within 1.5px of floor) for symmetric flat bounce
+        var symX = 0;
+        var symCount = 0;
+        var newY = b.y - maxFPen;
+        for (var ssc = 0; ssc < bCols.length; ssc += 1) {
+          var sfc = bCols[ssc];
+          var swx = b.x + sfc.ox * cosB - sfc.oy * sinB;
+          var swy = newY + sfc.ox * sinB + sfc.oy * cosB;
+          if (swy + sfc.r >= floorY - 1.5) {
+            symX += swx;
+            symCount += 1;
+          }
+        }
+        var contactX = symCount > 0 ? symX / symCount : sumFloorX / Math.max(floorHitCount, 1);
+        b.y = newY;
+        var rx = contactX - b.x;
+        var ry = floorY - b.y;
+        var vpx = b.vx - b.omega * ry;
+        var vpy = b.vy + b.omega * rx;
+        floorHitMaxVy = vpy;
+        floorHitX = contactX;
+
+        if (vpy > 0) {
+          var eFloor = Math.abs(vpy) < 32 ? 0 : RESTITUTION;
+          var fDenom = b.invM + rx * rx * b.invI;
+          var jn = (-(1 + eFloor) * vpy) / fDenom;
+          b.vy += jn * b.invM;
+          b.omega = clamp(b.omega + rx * jn * b.invI, -6, 6);
+
+          var tDenom = b.invM + ry * ry * b.invI;
+          var maxJt = Math.abs(jn) * 0.45;
+          var jt = clamp((-vpx * 0.28) / tDenom, -maxJt, maxJt);
+          b.vx += jt * b.invM;
+          b.omega = clamp(b.omega - ry * jt * b.invI, -6, 6);
+        }
+      }
+
+      if (touchedFloor) {
+        if (floorHitMaxVy > 90) {
+          var sq = clamp((floorHitMaxVy - 70) / 720, 0.06, 0.28);
           b.squash = Math.max(b.squash, sq);
           b.squashVel = Math.max(b.squashVel, sq * 6.5);
-          if (impactVy > 180) {
-            spawnLandingPuff(world, b.x, floorY - 1, b.r, clamp((impactVy - 160) / 480, 0.2, 1));
+          if (floorHitMaxVy > 180) {
+            spawnLandingPuff(world, floorHitX, floorY - 1, b.r, clamp((floorHitMaxVy - 160) / 480, 0.2, 1));
           }
-          if (impactVy > 170 && b.landCd <= 0) {
+          if (floorHitMaxVy > 170 && b.landCd <= 0) {
             b.landCd = 0.18;
             if (world.callbacks.onLand) {
-              world.callbacks.onLand(clamp((impactVy - 140) / 520, 0.15, 1));
+              world.callbacks.onLand(clamp((floorHitMaxVy - 140) / 520, 0.15, 1));
             }
           }
-          if (impactVy > 340 && b.tier >= 4) {
+          if (floorHitMaxVy > 340 && b.tier >= 4) {
             world.shakeTimer = Math.max(world.shakeTimer, 0.07);
             world.shakeAmount = Math.max(world.shakeAmount, clamp(0.8 + b.tier * 0.2, 0.8, 2.2));
           }
         }
-        if (b.vy > 0) {
-          if (Math.abs(b.vy) < 32) {
-            b.vy = 0;
-          } else {
-            b.vy = -b.vy * RESTITUTION;
-          }
-        }
         b.vx *= FLOOR_FRICTION;
-        if (Math.abs(b.vx) > 22) {
-          b.omega = b.omega * 0.72 + (b.vx / Math.max(b.r, 1)) * 0.22;
-        } else {
-          b.omega *= 0.75;
+        if (Math.abs(b.vx) <= 22) {
+          b.omega *= 0.78;
         }
       }
     }
@@ -399,116 +525,214 @@
         var b2 = bodies[j];
         if (b2.merging) continue;
 
-        var dx = b2.x - a.x;
-        var dy = b2.y - a.y;
-        var minDist = a.r + b2.r;
-        var distSq = dx * dx + dy * dy;
+        // Broad-phase check
+        var bdx = b2.x - a.x;
+        var bdy = b2.y - a.y;
+        var maxBound = a.boundR + b2.boundR;
+        if (bdx * bdx + bdy * bdy >= maxBound * maxBound) continue;
 
-        if (distSq >= minDist * minDist) continue;
+        var cosA = Math.cos(a.angle);
+        var sinA = Math.sin(a.angle);
+        var cosB2 = Math.cos(b2.angle);
+        var sinB2 = Math.sin(b2.angle);
+        var aCols = a.colliders;
+        var bCols2 = b2.colliders;
+        var pairMerged = false;
 
-        if (a.tier === b2.tier) {
-          a.merging = true;
-          b2.merging = true;
-          if (a.tier >= maxTierIdx) {
-            twinAscends.push([i2, j]);
-          } else {
-            merges.push([i2, j]);
-          }
-          continue;
-        }
+        for (var caIdx = 0; caIdx < aCols.length && !pairMerged; caIdx += 1) {
+          var ca = aCols[caIdx];
+          var awx = a.x + ca.ox * cosA - ca.oy * sinA;
+          var awy = a.y + ca.ox * sinA + ca.oy * cosA;
+          var awr = ca.r;
 
-        var dist = Math.sqrt(distSq) || 0.001;
-        var nx = dx / dist;
-        var ny = dy / dist;
-        var overlap = minDist - dist;
+          for (var cbIdx = 0; cbIdx < bCols2.length; cbIdx += 1) {
+            var cb = bCols2[cbIdx];
+            var bwx = b2.x + cb.ox * cosB2 - cb.oy * sinB2;
+            var bwy = b2.y + cb.ox * sinB2 + cb.oy * cosB2;
+            var bwr = cb.r;
 
-        var ma = a.r * a.r;
-        var mb = b2.r * b2.r;
-        var totalM = ma + mb;
-        var corrA = mb / totalM;
-        var corrB = ma / totalM;
+            var dx = bwx - awx;
+            var dy = bwy - awy;
+            var minDist = awr + bwr;
+            var distSq = dx * dx + dy * dy;
+            if (distSq >= minDist * minDist) continue;
 
-        var push = overlap * 0.9;
-        a.x -= nx * push * corrA;
-        a.y -= ny * push * corrA;
-        b2.x += nx * push * corrB;
-        b2.y += ny * push * corrB;
-
-        var rvx = b2.vx - a.vx;
-        var rvy = b2.vy - a.vy;
-        var velAlongNormal = rvx * nx + rvy * ny;
-        if (velAlongNormal < -120) {
-          var cSq = clamp((-velAlongNormal - 100) / 950, 0.04, 0.18);
-          a.squash = Math.max(a.squash, cSq);
-          b2.squash = Math.max(b2.squash, cSq);
-          if (-velAlongNormal > 220 && a.landCd <= 0 && b2.landCd <= 0) {
-            a.landCd = 0.18;
-            b2.landCd = 0.18;
-            if (world.callbacks.onLand) {
-              world.callbacks.onLand(clamp((-velAlongNormal - 180) / 620, 0.12, 0.75));
+            if (a.tier === b2.tier) {
+              a.merging = true;
+              b2.merging = true;
+              if (a.tier >= maxTierIdx) {
+                twinAscends.push([i2, j]);
+              } else {
+                merges.push([i2, j]);
+              }
+              pairMerged = true;
+              break;
             }
-          }
-        }
-        if (velAlongNormal < 0) {
-          var e = Math.abs(velAlongNormal) < 28 ? 0 : RESTITUTION;
-          var jImp = (-(1 + e) * velAlongNormal) / (1 / ma + 1 / mb);
-          var ix = jImp * nx;
-          var iy = jImp * ny;
-          a.vx -= ix / ma;
-          a.vy -= iy / ma;
-          b2.vx += ix / mb;
-          b2.vy += iy / mb;
 
-          var tx = -ny;
-          var ty = nx;
-          var vt = rvx * tx + rvy * ty;
-          var jt = (-vt * 0.16) / (1 / ma + 1 / mb);
-          a.vx -= (jt * tx) / ma;
-          a.vy -= (jt * ty) / ma;
-          b2.vx += (jt * tx) / mb;
-          b2.vy += (jt * ty) / mb;
-          if (Math.abs(vt) > 32) {
-            var spinDelta = clamp(vt * 0.0014, -1.6, 1.6);
-            a.omega = clamp(a.omega - spinDelta, -5, 5);
-            b2.omega = clamp(b2.omega + spinDelta, -5, 5);
+            var dist = Math.sqrt(distSq) || 0.001;
+            var nx = dx / dist;
+            var ny = dy / dist;
+            var overlap = minDist - dist;
+
+            var invTot = a.invM + b2.invM;
+            var push = overlap * 0.88;
+            var corrA = a.invM / invTot;
+            var corrB = b2.invM / invTot;
+            a.x -= nx * push * corrA;
+            a.y -= ny * push * corrA;
+            b2.x += nx * push * corrB;
+            b2.y += ny * push * corrB;
+
+            // Update world positions after separation
+            awx -= nx * push * corrA;
+            awy -= ny * push * corrA;
+            bwx += nx * push * corrB;
+            bwy += ny * push * corrB;
+
+            var px = awx + nx * awr;
+            var py = awy + ny * awr;
+            var rAx = px - a.x;
+            var rAy = py - a.y;
+            var rBx = px - b2.x;
+            var rBy = py - b2.y;
+
+            var vAx = a.vx - a.omega * rAy;
+            var vAy = a.vy + a.omega * rAx;
+            var vBx = b2.vx - b2.omega * rBy;
+            var vBy = b2.vy + b2.omega * rBx;
+
+            var rvx = vBx - vAx;
+            var rvy = vBy - vAy;
+            var vn = rvx * nx + rvy * ny;
+
+            if (vn < -120) {
+              var cSq = clamp((-vn - 100) / 950, 0.04, 0.18);
+              a.squash = Math.max(a.squash, cSq);
+              b2.squash = Math.max(b2.squash, cSq);
+              if (-vn > 220 && a.landCd <= 0 && b2.landCd <= 0) {
+                a.landCd = 0.18;
+                b2.landCd = 0.18;
+                if (world.callbacks.onLand) {
+                  world.callbacks.onLand(clamp((-vn - 180) / 620, 0.12, 0.75));
+                }
+              }
+            }
+
+            if (vn < 0) {
+              var rACrossN = rAx * ny - rAy * nx;
+              var rBCrossN = rBx * ny - rBy * nx;
+              var denomN =
+                a.invM +
+                b2.invM +
+                rACrossN * rACrossN * a.invI +
+                rBCrossN * rBCrossN * b2.invI;
+              var e = Math.abs(vn) < 28 ? 0 : RESTITUTION;
+              var jImp = (-(1 + e) * vn) / denomN;
+              var ix = jImp * nx;
+              var iy = jImp * ny;
+
+              a.vx -= ix * a.invM;
+              a.vy -= iy * a.invM;
+              a.omega = clamp(a.omega - rACrossN * jImp * a.invI, -6, 6);
+              b2.vx += ix * b2.invM;
+              b2.vy += iy * b2.invM;
+              b2.omega = clamp(b2.omega + rBCrossN * jImp * b2.invI, -6, 6);
+
+              var tx = -ny;
+              var ty = nx;
+              var vt = rvx * tx + rvy * ty;
+              var rACrossT = rAx * ty - rAy * tx;
+              var rBCrossT = rBx * ty - rBy * tx;
+              var denomT =
+                a.invM +
+                b2.invM +
+                rACrossT * rACrossT * a.invI +
+                rBCrossT * rBCrossT * b2.invI;
+              var maxJtB = Math.abs(jImp) * 0.35;
+              var jt = clamp((-vt * 0.22) / denomT, -maxJtB, maxJtB);
+              var ftx = jt * tx;
+              var fty = jt * ty;
+
+              a.vx -= ftx * a.invM;
+              a.vy -= fty * a.invM;
+              a.omega = clamp(a.omega - rACrossT * jt * a.invI, -6, 6);
+              b2.vx += ftx * b2.invM;
+              b2.vy += fty * b2.invM;
+              b2.omega = clamp(b2.omega + rBCrossT * jt * b2.invI, -6, 6);
+            }
           }
         }
       }
     }
 
-    // Second lightweight position-only relaxation pass for snug, jitter-free stacks
+    // Second position-only relaxation pass across compound sub-circles
     for (var ri2 = 0; ri2 < bodies.length; ri2 += 1) {
       var ra = bodies[ri2];
       if (ra.merging) continue;
       for (var rj = ri2 + 1; rj < bodies.length; rj += 1) {
         var rb = bodies[rj];
         if (rb.merging) continue;
-        var rdx = rb.x - ra.x;
-        var rdy = rb.y - ra.y;
-        var rMin = ra.r + rb.r;
-        var rDistSq = rdx * rdx + rdy * rdy;
-        if (rDistSq >= rMin * rMin) continue;
-        var rDist = Math.sqrt(rDistSq) || 0.001;
-        var rOverlap = rMin - rDist;
-        if (rOverlap <= 0.02) continue;
-        var rnx = rdx / rDist;
-        var rny = rdy / rDist;
-        var rma = ra.r * ra.r;
-        var rmb = rb.r * rb.r;
-        var rTot = rma + rmb;
-        var rPush = rOverlap * 0.85;
-        ra.x -= rnx * rPush * (rmb / rTot);
-        ra.y -= rny * rPush * (rmb / rTot);
-        rb.x += rnx * rPush * (rma / rTot);
-        rb.y += rny * rPush * (rma / rTot);
+
+        var rbdx = rb.x - ra.x;
+        var rbdy = rb.y - ra.y;
+        var rMaxB = ra.boundR + rb.boundR;
+        if (rbdx * rbdx + rbdy * rbdy >= rMaxB * rMaxB) continue;
+
+        var rCosA = Math.cos(ra.angle);
+        var rSinA = Math.sin(ra.angle);
+        var rCosB = Math.cos(rb.angle);
+        var rSinB = Math.sin(rb.angle);
+        var raCols = ra.colliders;
+        var rbCols = rb.colliders;
+        var rInvTot = ra.invM + rb.invM;
+        var rCorrA = ra.invM / rInvTot;
+        var rCorrB = rb.invM / rInvTot;
+
+        for (var rca = 0; rca < raCols.length; rca += 1) {
+          var sca = raCols[rca];
+          var rawx = ra.x + sca.ox * rCosA - sca.oy * rSinA;
+          var rawy = ra.y + sca.ox * rSinA + sca.oy * rCosA;
+          for (var rcb = 0; rcb < rbCols.length; rcb += 1) {
+            var scb = rbCols[rcb];
+            var rbwx = rb.x + scb.ox * rCosB - scb.oy * rSinB;
+            var rbwy = rb.y + scb.ox * rSinB + scb.oy * rCosB;
+            var rdx = rbwx - rawx;
+            var rdy = rbwy - rawy;
+            var rMin = sca.r + scb.r;
+            var rDistSq = rdx * rdx + rdy * rdy;
+            if (rDistSq >= rMin * rMin) continue;
+            var rDist = Math.sqrt(rDistSq) || 0.001;
+            var rOverlap = rMin - rDist;
+            if (rOverlap <= 0.02) continue;
+            var rnx = rdx / rDist;
+            var rny = rdy / rDist;
+            var rPush = rOverlap * 0.82;
+            ra.x -= rnx * rPush * rCorrA;
+            ra.y -= rny * rPush * rCorrA;
+            rb.x += rnx * rPush * rCorrB;
+            rb.y += rny * rPush * rCorrB;
+            rawx -= rnx * rPush * rCorrA;
+            rawy -= rny * rPush * rCorrA;
+          }
+        }
       }
     }
+
+    // Sub-circle floor & wall clamping after relaxation
     for (var ci = 0; ci < bodies.length; ci += 1) {
-      var cb = bodies[ci];
-      if (cb.merging) continue;
-      if (cb.x - cb.r < leftWall) cb.x = leftWall + cb.r;
-      else if (cb.x + cb.r > rightWall) cb.x = rightWall - cb.r;
-      if (cb.y + cb.r > floorY) cb.y = floorY - cb.r;
+      var cb2 = bodies[ci];
+      if (cb2.merging) continue;
+      var cCos = Math.cos(cb2.angle);
+      var cSin = Math.sin(cb2.angle);
+      var cCols = cb2.colliders;
+      for (var cs = 0; cs < cCols.length; cs += 1) {
+        var cSub = cCols[cs];
+        var cwx = cb2.x + cSub.ox * cCos - cSub.oy * cSin;
+        var cwy = cb2.y + cSub.ox * cSin + cSub.oy * cCos;
+        if (cwx - cSub.r < leftWall) cb2.x += leftWall - (cwx - cSub.r);
+        else if (cwx + cSub.r > rightWall) cb2.x -= cwx + cSub.r - rightWall;
+        if (cwy + cSub.r > floorY) cb2.y -= cwy + cSub.r - floorY;
+      }
     }
 
     if (merges.length > 0 || twinAscends.length > 0) {
@@ -681,8 +905,9 @@
       b.omega *= Math.pow(angDamp, dt * 60);
       b.omega = clamp(b.omega, -5, 5);
 
+      var bounds = getMinMaxBounds(b);
       if (Math.abs(b.vx) < 4) b.vx = 0;
-      if (Math.abs(b.vy) < 4 && b.y + b.r >= world.floorY - 1) b.vy = 0;
+      if (Math.abs(b.vy) < 4 && bounds.maxY >= world.floorY - 1.5) b.vy = 0;
       if (Math.abs(b.omega) < 0.08 || (speed < 18 && Math.abs(b.omega) < 0.28)) {
         b.omega = 0;
       }
@@ -703,7 +928,7 @@
         b.squashVel = 0;
       }
 
-      if (b.age > DANGER_GRACE_AGE && b.y - b.r < world.dangerY) {
+      if (b.age > DANGER_GRACE_AGE && bounds.minY < world.dangerY) {
         aboveLine = true;
       }
     }
@@ -847,14 +1072,15 @@
       var bSpec = world.specs[b.tier] || world.specs[0];
       var sprite = sprites[b.tier];
 
+      var bBounds = getMinMaxBounds(b);
       ctx.save();
       ctx.fillStyle = 'rgba(168, 114, 42, 0.2)';
       ctx.beginPath();
       ctx.ellipse(
         b.x,
-        b.y + b.r * 0.88,
+        bBounds.maxY - 1,
         b.r * 0.72 * (1 + b.squash * 0.6),
-        Math.max(3, b.r * 0.16),
+        Math.max(3, b.r * 0.14),
         0,
         0,
         Math.PI * 2,
