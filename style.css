@@ -239,7 +239,7 @@ body {
 
 .codex-panel {
   width: 100%;
-  padding: 12px;
+  padding: 10px;
   border-radius: 18px;
   border: 2px solid #e4b870;
   background: #fffbf1;
@@ -283,15 +283,15 @@ body {
 .codex-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
 }
 
 .codex-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 5px 2px;
-  border-radius: 12px;
+  padding: 3px 2px;
+  border-radius: 10px;
   border: 1px solid #e8dbc6;
   background: #f5efe4;
   opacity: 0.72;
@@ -304,14 +304,14 @@ body {
 }
 
 .codex-item img {
-  width: 44px;
-  height: 44px;
+  width: 34px;
+  height: 34px;
   object-fit: contain;
 }
 
 .codex-name {
-  margin-top: 2px;
-  font-size: 11px;
+  margin-top: 1px;
+  font-size: 10px;
   font-weight: 800;
   color: #4a2c12;
   white-space: nowrap;
@@ -424,8 +424,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 2px;
   margin-top: 8px;
-  padding: 5px 6px;
+  padding: 4px 5px;
   border-radius: 14px;
   border: 1px solid #ebc78e;
   background: rgba(255, 255, 255, 0.88);
@@ -435,8 +436,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid transparent;
@@ -452,8 +453,8 @@ body {
 }
 
 .evo-chip img {
-  width: 22px;
-  height: 22px;
+  width: 17px;
+  height: 17px;
   object-fit: contain;
 }
 
