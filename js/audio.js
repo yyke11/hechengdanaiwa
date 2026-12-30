@@ -130,8 +130,9 @@
   }
 
   function playShake() {
-    playTone(160, 95, 0.12, 'triangle', 0.11, 0);
-    playTone(210, 120, 0.12, 'triangle', 0.09, 0.09);
+    playTone(145, 78, 0.14, 'triangle', 0.15, 0);
+    playTone(195, 95, 0.14, 'triangle', 0.13, 0.08);
+    playTone(165, 72, 0.18, 'sine', 0.14, 0.16);
   }
 
   ns.audio = {

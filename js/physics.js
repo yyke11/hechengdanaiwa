@@ -246,13 +246,43 @@
 
   function shakeMilkBabyWorld(world) {
     if (world.status !== 'playing') return;
-    world.shakeTimer = 0.28;
-    world.shakeAmount = 6;
-    for (var i = 0; i < world.bodies.length; i += 1) {
-      var b = world.bodies[i];
-      b.vy -= 140 + Math.random() * 90;
-      b.vx += (Math.random() - 0.5) * 190;
-      b.omega += (Math.random() - 0.5) * 4.2;
+    world.shakeTimer = 0.42;
+    world.shakeAmount = 10;
+    world.dangerTimer = 0;
+    var bodies = world.bodies;
+    for (var i = 0; i < bodies.length; i += 1) {
+      var b = bodies[i];
+      var sizeScale = clamp(42 / Math.max(b.r, 18), 0.72, 1.15);
+      b.vy -= (340 + Math.random() * 140) * sizeScale;
+
+      // Smart same-tier horizontal pull toward nearest identical frog
+      var nearest = null;
+      var bestDist = Infinity;
+      for (var j = 0; j < bodies.length; j += 1) {
+        if (i === j) continue;
+        var other = bodies[j];
+        if (other.tier !== b.tier) continue;
+        var d = Math.hypot(other.x - b.x, other.y - b.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = other;
+        }
+      }
+      if (nearest) {
+        var dir = nearest.x >= b.x ? 1 : -1;
+        b.vx += dir * (120 + Math.random() * 90) + (Math.random() - 0.5) * 240;
+      } else {
+        b.vx += (Math.random() - 0.5) * 320;
+      }
+
+      b.omega = clamp(b.omega + (Math.random() - 0.5) * 5.2, -6, 6);
+      b.squash = Math.max(b.squash, 0.14);
+    }
+
+    var span = world.width - world.padX * 2;
+    for (var p = 0; p < 3; p += 1) {
+      var px = world.padX + span * (0.2 + p * 0.3);
+      spawnLandingPuff(world, px, world.floorY - 1, 24, 0.55);
     }
     if (world.callbacks.onShake) world.callbacks.onShake();
   }
